@@ -10,6 +10,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { settingApi } from '../api/index.js'
+import { setSiteIdentity } from '../utils/pageTitle.js'
 
 export const useSiteStore = defineStore('site', () => {
   const settings = ref({
@@ -36,6 +37,7 @@ export const useSiteStore = defineStore('site', () => {
     posts_per_page: '10',
     home_post_sort: 'hot',
     track_enabled: '1',
+    links_enabled: '0',
   })
   const loaded = ref(false)
 
@@ -53,7 +55,9 @@ export const useSiteStore = defineStore('site', () => {
       if (!Array.isArray(data.nav_links)) data.nav_links = []
       settings.value = { ...settings.value, ...data }
       loaded.value = true
-      document.title = settings.value.site_title || settings.value.site_name || '影云CMS'
+      // 后台「站点设置」里的站点名/完整标题立即覆盖所有前台页面标题
+      // （只覆盖路由级标题；文章页等页面级标题由 applySeo 标记后保持不动）
+      setSiteIdentity(settings.value.site_name, settings.value.site_title)
     } catch {
       /* 使用默认值 */
     }

@@ -12,6 +12,7 @@
 import { onMounted, ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { postApi } from '../../core/api/index.js'
+import { postLocation } from '../../core/utils/postLink.js'
 import LoadingSpinner from '../../shared/components/LoadingSpinner.vue'
 import EmptyState from '../../shared/components/EmptyState.vue'
 
@@ -43,11 +44,8 @@ function formatDate(dateStr) {
 }
 
 function goPost(post) {
-  if (post.slug) {
-    router.push({ name: 'post-detail-slug', params: { slug: post.slug } })
-  } else {
-    router.push({ name: 'post-detail', params: { id: post.id } })
-  }
+  const location = postLocation(post)
+  if (location) router.push(location)
 }
 
 onMounted(async () => {
@@ -64,7 +62,7 @@ onMounted(async () => {
   <div class="y-container-narrow py-12 page-enter">
     <div class="mb-10">
       <h1 class="text-2xl md:text-3xl font-bold text-[var(--y-text)]">时间归档</h1>
-      <p class="text-sm text-[var(--y-text-muted)] mt-2">共 {{ totalPosts }} 篇文章，按发布时间倒序</p>
+      <p class="text-sm text-[var(--y-text-muted)] mt-2">共 <span v-count-up="totalPosts">{{ totalPosts }}</span> 篇文章，按发布时间倒序</p>
     </div>
 
     <LoadingSpinner variant="flat" v-if="loading" text="加载中…" />
@@ -78,7 +76,7 @@ onMounted(async () => {
         <div class="absolute left-0 top-1.5 w-[11px] h-[11px] rounded-full bg-white border-2 border-[var(--y-primary)]" />
         <h2 class="text-lg font-bold text-[var(--y-text)] mb-4">{{ group.year }}</h2>
 
-        <div class="space-y-0.5">
+        <div v-stagger class="space-y-0.5">
           <div
             v-for="post in group.items"
             :key="post.id"

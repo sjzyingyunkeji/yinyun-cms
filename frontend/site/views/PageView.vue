@@ -12,11 +12,14 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { pageApi } from '../../core/api/index.js'
+import { useSiteStore } from '../../core/stores/site.js'
+import { applySeo, absoluteUrl } from '../../core/utils/seo.js'
 import MarkdownView from '../../shared/components/MarkdownView.vue'
 import LoadingSpinner from '../../shared/components/LoadingSpinner.vue'
 import EmptyState from '../../shared/components/EmptyState.vue'
 
 const route = useRoute()
+const site = useSiteStore()
 const page = ref(null)
 const loading = ref(true)
 
@@ -25,6 +28,11 @@ async function loadPage() {
   page.value = null
   try {
     page.value = await pageApi.detail(route.params.slug)
+    // 标题用页面自身的标题，和静态页里服务端渲染的 <title> 保持一致
+    applySeo({
+      title: `${page.value.title} · ${site.settings.site_name || '影云CMS'}`,
+      url: absoluteUrl(`/page/${route.params.slug}`),
+    })
   } catch {
     page.value = null
   } finally {

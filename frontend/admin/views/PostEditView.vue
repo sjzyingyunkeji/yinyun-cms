@@ -57,7 +57,8 @@ function toggleTag(tagId) {
 async function loadPost() {
   loading.value = true
   try {
-    const data = await postApi.detail(route.params.id)
+    // 编辑页可能正在编辑草稿，必须显式声明预览态
+    const data = await postApi.detail(route.params.id, { preview: 1 })
     form.value = {
       title: data.title || '',
       slug: data.slug || '',

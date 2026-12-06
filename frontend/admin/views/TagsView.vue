@@ -95,7 +95,7 @@ onMounted(load)
     <div class="y-card p-6">
       <LoadingSpinner variant="flat" v-if="loading" text="加载中…" />
 
-      <div v-else-if="tags.length" class="flex flex-wrap gap-3">
+      <div v-else-if="tags.length" v-stagger class="flex flex-wrap gap-3">
         <div
           v-for="tag in tags"
           :key="tag.id"

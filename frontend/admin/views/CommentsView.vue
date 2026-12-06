@@ -92,7 +92,7 @@ onMounted(() => load(1))
       <LoadingSpinner variant="flat" v-if="loading" text="加载中…" />
 
       <template v-else>
-        <div v-if="comments.length" class="divide-y divide-[var(--y-border)]">
+        <div v-if="comments.length" v-stagger class="divide-y divide-[var(--y-border)]">
           <div v-for="c in comments" :key="c.id" class="p-5 hover:bg-[var(--y-surface-hover)] transition-colors">
             <div class="flex items-start justify-between gap-4 flex-wrap">
               <div class="flex items-center gap-3 mb-2">

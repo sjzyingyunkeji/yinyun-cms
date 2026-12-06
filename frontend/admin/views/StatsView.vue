@@ -140,10 +140,10 @@ onMounted(load)
 
     <template v-else-if="data">
       <!-- 概览卡片 -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
+      <div v-stagger class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
         <div v-for="card in cards" :key="card.label" class="y-stat p-5">
           <div class="text-[10px] text-[var(--y-text-muted)] tracking-widest mb-2">{{ card.label }}</div>
-          <div class="text-3xl font-bold text-[var(--y-text)] mb-1">{{ card.value }}</div>
+          <div class="text-3xl font-bold text-[var(--y-text)] mb-1"><span v-count-up="card.value">{{ card.value }}</span></div>
           <div class="text-xs text-[var(--y-text-muted)]">{{ card.hint }}</div>
         </div>
       </div>
@@ -190,7 +190,7 @@ onMounted(load)
             <button class="text-xs text-[var(--y-primary)] hover:text-[var(--y-text)] transition-colors" @click="router.push({ name: 'admin-posts' })">管理文章 →</button>
           </div>
 
-          <div v-if="data.hot_posts?.length" class="space-y-3">
+          <div v-if="data.hot_posts?.length" v-stagger class="space-y-3">
             <div
               v-for="(post, i) in data.hot_posts"
               :key="post.id"
@@ -229,7 +229,7 @@ onMounted(load)
         <!-- 热门页面 -->
         <div class="y-card p-6">
           <h4 class="text-base text-[var(--y-text)] mb-5">热门页面</h4>
-          <div v-if="data.hot_pages?.length" class="space-y-3">
+          <div v-if="data.hot_pages?.length" v-stagger class="space-y-3">
             <div v-for="p in data.hot_pages" :key="p.path" class="flex items-center gap-3">
               <span class="text-xs text-[var(--y-text-secondary)] font-mono truncate flex-1" :title="p.path">{{ p.path }}</span>
               <span class="text-[10px] text-[var(--y-text-muted)] px-1.5 py-0.5 rounded border border-[var(--y-border)]">{{ p.page_type }}</span>
@@ -247,7 +247,7 @@ onMounted(load)
         <!-- 来源站点 -->
         <div class="y-card p-6">
           <h4 class="text-base text-[var(--y-text)] mb-5">来源站点</h4>
-          <div v-if="data.referers?.length" class="space-y-3">
+          <div v-if="data.referers?.length" v-stagger class="space-y-3">
             <div v-for="r in data.referers" :key="r.host" class="flex items-center gap-3">
               <span class="text-xs text-[var(--y-text-secondary)] truncate flex-1">{{ r.host }}</span>
               <div class="w-28 h-1.5 rounded-full bg-[var(--y-surface-hover)] overflow-hidden flex-shrink-0">
@@ -262,7 +262,7 @@ onMounted(load)
         <!-- 设备分布 -->
         <div class="y-card p-6">
           <h4 class="text-base text-[var(--y-text)] mb-5">设备分布</h4>
-          <div v-if="data.devices?.length" class="space-y-3">
+          <div v-if="data.devices?.length" v-stagger class="space-y-3">
             <div v-for="d in data.devices" :key="d.device" class="flex items-center gap-3">
               <span class="text-xs text-[var(--y-text-secondary)] w-20 flex-shrink-0">{{ deviceLabels[d.device] || d.device }}</span>
               <div class="flex-1 h-1.5 rounded-full bg-[var(--y-surface-hover)] overflow-hidden">

@@ -41,7 +41,8 @@ const statusLabels = {
 async function loadPosts(p = 1) {
   loading.value = true
   try {
-    const params = { page: p, size: 10 }
+    // preview=1：后台列表需要看到草稿（服务端要求「已登录 + preview=1」才返回非公开内容）
+    const params = { page: p, size: 10, preview: 1 }
     if (filters.value.status) params.status = filters.value.status
     if (filters.value.category_id) params.category_id = filters.value.category_id
     if (filters.value.keyword.trim()) params.keyword = filters.value.keyword.trim()
@@ -177,7 +178,7 @@ onMounted(async () => {
                 <th class="text-right">操作</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody v-stagger>
               <tr v-for="post in posts" :key="post.id" class="border-b border-[var(--y-border)] hover:bg-[var(--y-surface-hover)] transition-colors">
                 <td>
                   <div class="flex items-center gap-2">

@@ -25,12 +25,21 @@ use App\Support\Auth;
 final class LinkController
 {
     /**
+     * 是否存在启用中的友链（友链为空时前台自动关闭友链展示）
+     */
+    public static function hasActive(): bool
+    {
+        return Database::selectOne("SELECT 1 FROM links WHERE status = 'active' LIMIT 1") !== null;
+    }
+
+    /**
      * 列表（公开接口仅返回启用的）
      */
     public function index(Request $request): void
     {
-        $isAdmin = Auth::user($request) !== null;
-        $where = $isAdmin ? '1 = 1' : "status = 'active'";
+        // 公开视图始终只看启用中的友链；后台管理列表用 ?all=1 取全量
+        $includeInactive = Auth::user($request) !== null && (string) ($request->query['all'] ?? '') === '1';
+        $where = $includeInactive ? '1 = 1' : "status = 'active'";
         $links = Database::select(
             "SELECT * FROM links WHERE {$where} ORDER BY sort_order ASC, id ASC"
         );
@@ -45,6 +54,7 @@ final class LinkController
         Auth::requireAdmin($request);
         $data = $this->validate($request);
         $id = Database::insert('links', $data);
+        $this->rebuildStatic();
         Response::success(Database::selectOne('SELECT * FROM links WHERE id = :id', ['id' => $id]), '友链创建成功', 201);
     }
 
@@ -59,6 +69,7 @@ final class LinkController
             Response::error('友链不存在', 404);
         }
         Database::update('links', $this->validate($request), 'id = :id', ['id' => $id]);
+        $this->rebuildStatic();
         Response::success(Database::selectOne('SELECT * FROM links WHERE id = :id', ['id' => $id]), '友链更新成功');
     }
 
@@ -69,7 +80,20 @@ final class LinkController
     {
         Auth::requireAdmin($request);
         Database::delete('links', 'id = :id', ['id' => $id]);
+        $this->rebuildStatic();
         Response::success(null, '友链已删除');
+    }
+
+    /**
+     * 友链增删或状态变更后重建静态页（失败不影响主流程）
+     */
+    private function rebuildStatic(): void
+    {
+        try {
+            \App\Support\StaticBuilder::rebuild();
+        } catch (\Throwable $e) {
+            // 静态化失败不阻断友链保存
+        }
     }
 
     /**

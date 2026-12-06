@@ -19,6 +19,11 @@ export const routerRef = { current: null }
 
 export function registerRouter(router) {
   routerRef.current = router
+  // 挂到 window：非组件模块（如 site store）需要在路由外判断当前路由的 meta，
+  // 不能静态 import 任何一个入口的 router，否则前台/后台构建会互相耦合
+  if (typeof window !== 'undefined') {
+    window.__yinyun_router__ = router
+  }
   return router
 }
 

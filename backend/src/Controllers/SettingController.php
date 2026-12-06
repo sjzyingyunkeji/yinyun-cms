@@ -18,6 +18,7 @@ use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Support\Auth;
+use App\Support\StaticBuilder;
 
 /**
  * 设置控制器（读写 settings 表）
@@ -32,6 +33,8 @@ final class SettingController
         $settings = $this->allSettings();
         // 博主资料存放在用户表，输出时派生到 owner_* / social_* 以保持前台兼容
         $owner = $this->ownerProfile();
+        // 友链为空时自动关闭友链展示，供前台导航与页面统一判断
+        $linksEnabled = LinkController::hasActive() ? '1' : '0';
         if (Auth::user($request) === null) {
             // 公开接口过滤敏感项
             $public = [
@@ -51,10 +54,12 @@ final class SettingController
                 'posts_per_page' => $settings['posts_per_page'] ?? '10',
                 'home_post_sort' => $settings['home_post_sort'] ?? 'hot',
                 'track_enabled' => $settings['track_enabled'] ?? '1',
+                'links_enabled' => $linksEnabled,
             ];
             Response::success(array_merge($public, $owner));
         }
         $settings['nav_links'] = $this->decodeNavLinks($settings['nav_links'] ?? '');
+        $settings['links_enabled'] = $linksEnabled;
         Response::success(array_merge($settings, $owner));
     }
 
@@ -78,6 +83,7 @@ final class SettingController
         ];
 
         Database::beginTransaction();
+        $identityChanged = false;
         try {
             foreach ($input as $key => $value) {
                 $key = (string) $key;
@@ -128,10 +134,16 @@ final class SettingController
                 $maxLength = $key === 'footer_html' ? 5000 : 2000;
                 $stored = mb_substr((string) $value, 0, $maxLength);
 
-                $exists = Database::selectOne('SELECT key FROM settings WHERE key = :key', ['key' => $key]);
+                $exists = Database::selectOne('SELECT key, value FROM settings WHERE key = :key', ['key' => $key]);
                 if ($exists !== null) {
+                    if (in_array($key, ['site_name', 'site_title', 'site_description'], true) && (string) $exists['value'] !== $stored) {
+                        $identityChanged = true;
+                    }
                     Database::update('settings', ['value' => $stored, 'updated_at' => now()], 'key = :key', ['key' => $key]);
                 } else {
+                    if (in_array($key, ['site_name', 'site_title', 'site_description'], true)) {
+                        $identityChanged = true;
+                    }
                     Database::insert('settings', [
                         'key' => $key,
                         'value' => $stored,
@@ -143,6 +155,16 @@ final class SettingController
         } catch (\Throwable $e) {
             Database::rollBack();
             Response::error('设置保存失败: ' . $e->getMessage(), 500);
+        }
+
+        // 站点名/标题/描述变了，静态页里的 <title> 也要立即同步
+        // （否则首页等静态 HTML 会一直挂着旧的站点标题，直到下次手动重建）
+        if ($identityChanged) {
+            try {
+                StaticBuilder::rebuild();
+            } catch (\Throwable $e) {
+                // 静态化失败不影响设置保存
+            }
         }
 
         $result = $this->allSettings();

@@ -25,7 +25,7 @@ use App\Support\VisitLogger;
  * SEO 控制器
  *
  * 提供搜索引擎友好的服务端渲染页面：
- *  - /post/{slug}  文章详情页（含 meta / JSON-LD / 相关文章内链）
+ *  - /post/{id}    文章详情页（含 meta / JSON-LD / 相关文章内链）
  *  - /sitemap.xml  站点地图
  *  - /robots.txt   爬虫规则
  *
@@ -39,20 +39,13 @@ final class SeoController
 
     /**
      * 文章详情页（服务端渲染）
+     *
+     * 访问标识一律为文章 ID：`/post/{id}/`。
+     * 纯数字地址不存在中文编码、二次编码、大小写归一化等问题，链接永久稳定。
      */
-    public function post(Request $request, string $slug): void
+    public function post(Request $request, string $id): void
     {
-        $slug = urldecode($slug);
-
-        $post = Database::selectOne(
-            "SELECT p.*, c.name AS category_name, c.slug AS category_slug, u.nickname AS author_name
-             FROM posts p
-             LEFT JOIN categories c ON c.id = p.category_id
-             LEFT JOIN users u ON u.id = p.author_id
-             WHERE p.slug = :slug AND p.status = 'published'
-             LIMIT 1",
-            ['slug' => $slug]
-        );
+        $post = $this->findPost((int) $id);
 
         if ($post === null) {
             // 找不到则回退到 SPA（前端会展示 404 页）
@@ -64,15 +57,9 @@ final class SeoController
             return;
         }
 
-        // 未设置 slug 的文章回退到 SPA 的 ID 路由
-        if (trim((string) $post['slug']) === '') {
-            header('Location: /posts/' . (int) $post['id'], true, 301);
-            exit;
-        }
-
         // 访问统计（服务端直接记录，携带文章 ID）
         VisitLogger::record([
-            'path' => '/post/' . $post['slug'],
+            'path' => '/post/' . (int) $post['id'],
             'post_id' => (int) $post['id'],
             'referer' => (string) ($request->header('Referer') ?? ''),
             'ua' => (string) $request->header('User-Agent'),
@@ -80,13 +67,13 @@ final class SeoController
 
         $related = $this->relatedPosts((int) $post['id'], $post['category_id']);
         $prev = Database::selectOne(
-            "SELECT id, title, slug FROM posts WHERE status = 'published'
+            "SELECT id, title FROM posts WHERE status = 'published'
              AND COALESCE(published_at, created_at) < COALESCE(:pa, :ca)
              ORDER BY COALESCE(published_at, created_at) DESC LIMIT 1",
             ['pa' => $post['published_at'], 'ca' => $post['created_at']]
         );
         $next = Database::selectOne(
-            "SELECT id, title, slug FROM posts WHERE status = 'published'
+            "SELECT id, title FROM posts WHERE status = 'published'
              AND COALESCE(published_at, created_at) > COALESCE(:pa, :ca)
              ORDER BY COALESCE(published_at, created_at) ASC LIMIT 1",
             ['pa' => $post['published_at'], 'ca' => $post['created_at']]
@@ -100,7 +87,7 @@ final class SeoController
 
         $settings = $this->settings();
         $base = $this->baseUrl();
-        $canonical = $base . '/post/' . rawurlencode((string) $post['slug']);
+        $canonical = $base . '/post/' . (int) $post['id'] . '/';
         $siteName = (string) ($settings['site_name'] ?? '影云CMS');
         $description = mb_substr(trim((string) ($post['summary'] ?? '')), 0, 160);
         if ($description === '') {
@@ -153,39 +140,29 @@ final class SeoController
             'publishedAt' => (string) ($post['published_at'] ?: $post['created_at']),
             'author' => (string) ($post['author_name'] ?: ($settings['owner_name'] ?? '')),
             'jsonLd' => [$jsonLd, $breadcrumb],
+            'postId' => (int) $post['id'],
         ]));
     }
 
     /**
      * 生成文章页 HTML（供静态化使用，不输出）
      */
-    public function buildPostPage(string $slug): ?string
+    public function buildPostPage(int $id): ?string
     {
-        $slug = urldecode($slug);
-
-        $post = Database::selectOne(
-            "SELECT p.*, c.name AS category_name, c.slug AS category_slug, u.nickname AS author_name
-             FROM posts p
-             LEFT JOIN categories c ON c.id = p.category_id
-             LEFT JOIN users u ON u.id = p.author_id
-             WHERE p.slug = :slug AND p.status = 'published'
-             LIMIT 1",
-            ['slug' => $slug]
-        );
-
-        if ($post === null || trim((string) $post['slug']) === '') {
+        $post = $this->findPost($id);
+        if ($post === null) {
             return null;
         }
 
         $related = $this->relatedPosts((int) $post['id'], $post['category_id']);
         $prev = Database::selectOne(
-            "SELECT id, title, slug FROM posts WHERE status = 'published'
+            "SELECT id, title FROM posts WHERE status = 'published'
              AND COALESCE(published_at, created_at) < COALESCE(:pa, :ca)
              ORDER BY COALESCE(published_at, created_at) DESC LIMIT 1",
             ['pa' => $post['published_at'], 'ca' => $post['created_at']]
         );
         $next = Database::selectOne(
-            "SELECT id, title, slug FROM posts WHERE status = 'published'
+            "SELECT id, title FROM posts WHERE status = 'published'
              AND COALESCE(published_at, created_at) > COALESCE(:pa, :ca)
              ORDER BY COALESCE(published_at, created_at) ASC LIMIT 1",
             ['pa' => $post['published_at'], 'ca' => $post['created_at']]
@@ -199,7 +176,7 @@ final class SeoController
 
         $settings = $this->settings();
         $base = $this->baseUrl();
-        $canonical = $base . '/post/' . rawurlencode((string) $post['slug']);
+        $canonical = $base . '/post/' . (int) $post['id'] . '/';
         $siteName = (string) ($settings['site_name'] ?? '影云CMS');
         $description = mb_substr(trim((string) ($post['summary'] ?? '')), 0, 160);
         if ($description === '') {
@@ -251,7 +228,28 @@ final class SeoController
             'publishedAt' => (string) ($post['published_at'] ?: $post['created_at']),
             'author' => (string) ($post['author_name'] ?: ($settings['owner_name'] ?? '')),
             'jsonLd' => [$jsonLd, $breadcrumb],
+            'postId' => (int) $post['id'],
         ]);
+    }
+
+    /**
+     * 按 ID 取已发布文章（详情页与静态化共用）
+     * @return array<string, mixed>|null
+     */
+    private function findPost(int $id): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        return Database::selectOne(
+            "SELECT p.*, c.name AS category_name, c.slug AS category_slug, u.nickname AS author_name
+             FROM posts p
+             LEFT JOIN categories c ON c.id = p.category_id
+             LEFT JOIN users u ON u.id = p.author_id
+             WHERE p.id = :id AND p.status = 'published'
+             LIMIT 1",
+            ['id' => $id]
+        );
     }
 
     /**
@@ -259,7 +257,6 @@ final class SeoController
      */
     public function buildPagePage(string $slug): ?string
     {
-        $slug = urldecode($slug);
         $page = Database::selectOne(
             "SELECT * FROM pages WHERE slug = :slug AND status = 'published' LIMIT 1",
             ['slug' => $slug]
@@ -271,7 +268,7 @@ final class SeoController
         $settings = $this->settings();
         $base = $this->baseUrl();
         $siteName = (string) ($settings['site_name'] ?? '影云CMS');
-        $canonical = $base . '/page/' . rawurlencode((string) $page['slug']);
+        $canonical = $base . '/page/' . rawurlencode((string) $page['slug']) . '/';
         $description = mb_substr(strip_tags(Markdown::toHtml((string) $page['content'])), 0, 160);
 
         $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
@@ -299,16 +296,14 @@ final class SeoController
             ['loc' => $base . '/', 'priority' => '1.0', 'changefreq' => 'daily', 'lastmod' => date('Y-m-d')],
             ['loc' => $base . '/posts', 'priority' => '0.9', 'changefreq' => 'daily', 'lastmod' => date('Y-m-d')],
             ['loc' => $base . '/archive', 'priority' => '0.6', 'changefreq' => 'weekly', 'lastmod' => date('Y-m-d')],
-            ['loc' => $base . '/links', 'priority' => '0.5', 'changefreq' => 'monthly', 'lastmod' => date('Y-m-d')],
         ];
+        if (\App\Controllers\LinkController::hasActive()) {
+            $urls[] = ['loc' => $base . '/links', 'priority' => '0.5', 'changefreq' => 'monthly', 'lastmod' => date('Y-m-d')];
+        }
 
-        foreach (Database::select("SELECT slug, updated_at, published_at, created_at FROM posts WHERE status = 'published' ORDER BY id DESC") as $row) {
-            $slug = (string) ($row['slug'] ?? '');
-            if ($slug === '') {
-                continue;
-            }
+        foreach (Database::select("SELECT id, updated_at, published_at, created_at FROM posts WHERE status = 'published' ORDER BY id DESC") as $row) {
             $urls[] = [
-                'loc' => $base . '/post/' . rawurlencode($slug),
+                'loc' => $base . '/post/' . (int) $row['id'] . '/',
                 'priority' => '0.8',
                 'changefreq' => 'weekly',
                 'lastmod' => substr((string) ($row['updated_at'] ?: ($row['published_at'] ?: $row['created_at'])), 0, 10),
@@ -320,18 +315,18 @@ final class SeoController
                 continue;
             }
             $urls[] = [
-                'loc' => $base . '/page/' . rawurlencode((string) $row['slug']),
+                'loc' => $base . '/page/' . rawurlencode((string) $row['slug']) . '/',
                 'priority' => '0.5',
                 'changefreq' => 'monthly',
                 'lastmod' => date('Y-m-d'),
             ];
         }
 
-        foreach (Database::select('SELECT id FROM categories') as $row) {
-            $urls[] = ['loc' => $base . '/category/' . (int) $row['id'], 'priority' => '0.6', 'changefreq' => 'weekly', 'lastmod' => date('Y-m-d')];
+        foreach (Database::select("SELECT slug FROM categories WHERE slug <> ''") as $row) {
+            $urls[] = ['loc' => $base . '/category/' . rawurlencode((string) $row['slug']) . '/', 'priority' => '0.6', 'changefreq' => 'weekly', 'lastmod' => date('Y-m-d')];
         }
-        foreach (Database::select('SELECT id FROM tags') as $row) {
-            $urls[] = ['loc' => $base . '/tag/' . (int) $row['id'], 'priority' => '0.5', 'changefreq' => 'weekly', 'lastmod' => date('Y-m-d')];
+        foreach (Database::select("SELECT slug FROM tags WHERE slug <> ''") as $row) {
+            $urls[] = ['loc' => $base . '/tag/' . rawurlencode((string) $row['slug']) . '/', 'priority' => '0.5', 'changefreq' => 'weekly', 'lastmod' => date('Y-m-d')];
         }
 
         $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
@@ -395,38 +390,48 @@ final class SeoController
             'changefreq' => 'weekly',
             'lastmod' => date('Y-m-d'),
         ];
-        $urls[] = [
-            'loc' => $base . '/links',
-            'priority' => '0.5',
-            'changefreq' => 'monthly',
-            'lastmod' => date('Y-m-d'),
-        ];
-
-        foreach (Database::select("SELECT slug, updated_at, published_at, created_at FROM posts WHERE status = 'published' ORDER BY id DESC") as $row) {
-            $slug = (string) ($row['slug'] ?? '');
-            if ($slug === '') {
-                continue;
-            }
+        if (\App\Controllers\LinkController::hasActive()) {
             $urls[] = [
-                'loc' => $base . '/post/' . rawurlencode($slug),
+                'loc' => $base . '/links',
+                'priority' => '0.5',
+                'changefreq' => 'monthly',
+                'lastmod' => date('Y-m-d'),
+            ];
+        }
+
+        foreach (Database::select("SELECT id, updated_at, published_at, created_at FROM posts WHERE status = 'published' ORDER BY id DESC") as $row) {
+            $urls[] = [
+                'loc' => $base . '/post/' . (int) $row['id'] . '/',
                 'priority' => '0.8',
                 'changefreq' => 'weekly',
                 'lastmod' => substr((string) ($row['updated_at'] ?: ($row['published_at'] ?: $row['created_at'])), 0, 10),
             ];
         }
 
-        foreach (Database::select('SELECT id, name FROM categories') as $row) {
+        foreach (Database::select("SELECT slug FROM pages WHERE status = 'published'") as $row) {
+            if ((string) ($row['slug'] ?? '') === '') {
+                continue;
+            }
             $urls[] = [
-                'loc' => $base . '/category/' . (int) $row['id'],
+                'loc' => $base . '/page/' . rawurlencode((string) $row['slug']) . '/',
+                'priority' => '0.5',
+                'changefreq' => 'monthly',
+                'lastmod' => date('Y-m-d'),
+            ];
+        }
+
+        foreach (Database::select("SELECT slug FROM categories WHERE slug <> ''") as $row) {
+            $urls[] = [
+                'loc' => $base . '/category/' . rawurlencode((string) $row['slug']) . '/',
                 'priority' => '0.6',
                 'changefreq' => 'weekly',
                 'lastmod' => date('Y-m-d'),
             ];
         }
 
-        foreach (Database::select('SELECT id, name FROM tags') as $row) {
+        foreach (Database::select("SELECT slug FROM tags WHERE slug <> ''") as $row) {
             $urls[] = [
-                'loc' => $base . '/tag/' . (int) $row['id'],
+                'loc' => $base . '/tag/' . rawurlencode((string) $row['slug']) . '/',
                 'priority' => '0.5',
                 'changefreq' => 'weekly',
                 'lastmod' => date('Y-m-d'),
@@ -545,7 +550,12 @@ final class SeoController
         $html = str_replace('</head>', '    ' . $headHtml . "\n  </head>", $html);
 
         // 注入服务端渲染内容（Vue 启动后会被接管）
-        $html = str_replace('<div id="app"></div>', '<div id="app">' . $content . '</div>', $html);
+        // 文章页把 ID 写进 data 属性：前端据此直接用 ID 请求接口（ID 即访问标识）
+        $appAttrs = '';
+        if ((int) ($meta['postId'] ?? 0) > 0) {
+            $appAttrs .= ' data-post-id="' . (int) $meta['postId'] . '"';
+        }
+        $html = str_replace('<div id="app"></div>', '<div id="app"' . $appAttrs . '>' . $content . '</div>', $html);
 
         return $html;
     }
@@ -573,9 +583,10 @@ final class SeoController
 
         $tagItems = [];
         foreach ($tags as $tag) {
+            $tagSlug = (string) ($tag['slug'] ?? '');
             $tagItems[] = [
                 'name' => (string) $tag['name'],
-                'url' => '/tag/' . (int) $tag['id'],
+                'url' => $tagSlug !== '' ? '/tag/' . rawurlencode($tagSlug) . '/' : '',
             ];
         }
 
@@ -584,13 +595,15 @@ final class SeoController
             $itemSummary = trim((string) ($item['summary'] ?? ''));
             $relatedItems[] = [
                 'title' => (string) $item['title'],
-                'url' => '/post/' . rawurlencode((string) $item['slug']),
+                'url' => '/post/' . (int) $item['id'] . '/',
                 'summary' => $itemSummary,
                 'has_summary' => $itemSummary !== '',
                 'category_name' => (string) ($item['category_name'] ?? '未分类'),
                 'views' => (int) $item['views'],
             ];
         }
+
+        $categorySlug = (string) ($post['category_slug'] ?? '');
 
         return [
             'site_name' => (string) ($this->settings()['site_name'] ?? '影云CMS'),
@@ -603,17 +616,17 @@ final class SeoController
             'author' => (string) ($post['author_name'] ?? ''),
             'has_author' => (string) ($post['author_name'] ?? '') !== '',
             'category_name' => (string) ($post['category_name'] ?? '未分类'),
-            'category_url' => $hasCategory ? '/category/' . (int) $post['category_id'] : '',
+            'category_url' => $hasCategory && $categorySlug !== '' ? '/category/' . rawurlencode($categorySlug) . '/' : '',
             'has_category' => $hasCategory,
             'tags' => $tagItems,
             'has_tags' => $tagItems !== [],
             'cover_url' => (string) ($post['cover_image'] ?? ''),
             'has_cover' => (string) ($post['cover_image'] ?? '') !== '',
             'prev_title' => (string) ($prev['title'] ?? ''),
-            'prev_url' => $prev !== null ? '/post/' . rawurlencode((string) $prev['slug']) : '',
+            'prev_url' => $prev !== null ? '/post/' . (int) $prev['id'] . '/' : '',
             'has_prev' => $prev !== null,
             'next_title' => (string) ($next['title'] ?? ''),
-            'next_url' => $next !== null ? '/post/' . rawurlencode((string) $next['slug']) : '',
+            'next_url' => $next !== null ? '/post/' . (int) $next['id'] . '/' : '',
             'has_next' => $next !== null,
             'has_prev_next' => $prev !== null || $next !== null,
             'related' => $relatedItems,

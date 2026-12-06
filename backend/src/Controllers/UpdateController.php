@@ -58,6 +58,7 @@ final class UpdateController
             'backups' => UpdateService::backups(),
             'max_upload' => $this->maxUploadSize(),
             'steps' => self::STEPS,
+            'mirrors' => UpdateService::mirrorStatus(),
         ]));
     }
 

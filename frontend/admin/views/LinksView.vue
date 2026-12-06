@@ -79,7 +79,7 @@ async function confirmDelete() {
 async function load() {
   loading.value = true
   try {
-    const data = await linkApi.list()
+    const data = await linkApi.listAll()
     links.value = Array.isArray(data) ? data : []
   } finally {
     loading.value = false
@@ -115,7 +115,7 @@ onMounted(load)
                 <th class="text-right">操作</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody v-stagger>
               <tr v-for="link in links" :key="link.id" class="border-b border-[var(--y-border)] hover:bg-[var(--y-surface-hover)] transition-colors">
                 <td class="text-sm text-[var(--y-text)]">{{ link.name }}</td>
                 <td class="hidden md:table-cell text-xs text-[var(--y-text-muted)] max-w-[200px] truncate">

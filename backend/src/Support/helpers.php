@@ -73,7 +73,7 @@ if (!function_exists('safe_slug')) {
     /**
      * 生成安全的 URL 别名
      *
-     * 静态页会以 slug 作为目录名（public/post/<slug>/index.html），
+     * 静态页会以 slug 作为分类/标签/页面的目录名（public/category/<slug>/index.html 等），
      * 因此必须剔除 / \ . 等可造成路径穿越的字符。
      */
     function safe_slug(string $value, string $fallback = 'untitled'): string

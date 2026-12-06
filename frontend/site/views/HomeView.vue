@@ -13,6 +13,7 @@ import { onMounted, ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSiteStore } from '../../core/stores/site.js'
 import { postApi, categoryApi, pageApi, linkApi } from '../../core/api/index.js'
+import { postLocation } from '../../core/utils/postLink.js'
 import MarkdownView from '../../shared/components/MarkdownView.vue'
 import LoadingSpinner from '../../shared/components/LoadingSpinner.vue'
 import EmptyState from '../../shared/components/EmptyState.vue'
@@ -34,6 +35,9 @@ const homeSortLabel = computed(() => (homeSort.value === 'hot' ? '热门文章' 
 
 // 导航友站（后台「站点设置 → 导航友站」配置，与顶部导航「友站」下拉同源）
 const navLinks = computed(() => (Array.isArray(site.settings.nav_links) ? site.settings.nav_links : []))
+
+// 友链为空时首页不展示友链区块与统计
+const linksEnabled = computed(() => site.loaded && String(site.settings.links_enabled) === '1')
 
 onMounted(async () => {
   try {
@@ -61,12 +65,8 @@ function formatDate(dateStr) {
 }
 
 function goPost(post) {
-  if (!post) return
-  if (post.slug) {
-    router.push({ name: 'post-detail-slug', params: { slug: post.slug } })
-  } else {
-    router.push({ name: 'post-detail', params: { id: post.id } })
-  }
+  const location = postLocation(post)
+  if (location) router.push(location)
 }
 </script>
 
@@ -102,17 +102,17 @@ function goPost(post) {
         </div>
 
         <!-- 统计条：扁平分栏 -->
-        <div class="mt-12 grid grid-cols-3 max-w-lg rounded-[var(--y-radius-card)] border border-[var(--y-border)] overflow-hidden">
+        <div class="mt-12 grid max-w-lg rounded-[var(--y-radius-card)] border border-[var(--y-border)] overflow-hidden" :class="linksEnabled ? 'grid-cols-3' : 'grid-cols-2'">
           <div class="py-4 px-3 text-center border-r border-[var(--y-border)]">
-            <div class="text-2xl font-bold text-[var(--y-text)]">{{ posts.length }}<span class="text-[var(--y-primary)]">+</span></div>
+            <div class="text-2xl font-bold text-[var(--y-text)]"><span v-count-up="posts.length">{{ posts.length }}</span><span class="text-[var(--y-primary)]">+</span></div>
             <div class="text-xs text-[var(--y-text-muted)] mt-1">篇文章</div>
           </div>
-          <div class="py-4 px-3 text-center border-r border-[var(--y-border)]">
-            <div class="text-2xl font-bold text-[var(--y-text)]">{{ categories.length }}</div>
+          <div class="py-4 px-3 text-center border-[var(--y-border)]" :class="linksEnabled ? 'border-r' : ''">
+            <div class="text-2xl font-bold text-[var(--y-text)]"><span v-count-up="categories.length">{{ categories.length }}</span></div>
             <div class="text-xs text-[var(--y-text-muted)] mt-1">个分类</div>
           </div>
-          <div class="py-4 px-3 text-center">
-            <div class="text-2xl font-bold text-[var(--y-text)]">{{ links.length }}</div>
+          <div v-if="linksEnabled" class="py-4 px-3 text-center">
+            <div class="text-2xl font-bold text-[var(--y-text)]"><span v-count-up="links.length">{{ links.length }}</span></div>
             <div class="text-xs text-[var(--y-text-muted)] mt-1">位友邻</div>
           </div>
         </div>
@@ -149,11 +149,11 @@ function goPost(post) {
 
       <LoadingSpinner variant="flat" v-if="loading" text="加载中…" />
 
-      <div v-else-if="latestPosts.length" class="grid md:grid-cols-2 gap-4">
+      <div v-else-if="latestPosts.length" v-stagger class="grid md:grid-cols-2 gap-4">
         <router-link
           v-for="(post, i) in latestPosts"
           :key="post.id"
-          :to="post.slug ? { name: 'post-detail-slug', params: { slug: post.slug } } : { name: 'post-detail', params: { id: post.id } }"
+          :to="postLocation(post)"
           class="block group"
           :class="i === 0 ? 'md:col-span-2' : ''"
         >
@@ -186,9 +186,9 @@ function goPost(post) {
     </section>
 
     <!-- ============ 友链 ============ -->
-    <section v-if="links.length" class="y-container mt-14">
+    <section v-if="linksEnabled && links.length" class="y-container mt-14">
       <div class="y-section-title">友情链接</div>
-      <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
+      <div v-stagger class="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
         <a
           v-for="link in links"
           :key="link.id"
@@ -211,7 +211,7 @@ function goPost(post) {
     <!-- ============ 友站（导航栏「友站」同源，后台可配置） ============ -->
     <section v-if="navLinks.length" class="y-container mt-14">
       <div class="y-section-title">其他站点</div>
-      <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
+      <div v-stagger class="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
         <a
           v-for="navSite in navLinks"
           :key="navSite.url"

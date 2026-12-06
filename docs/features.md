@@ -1,6 +1,6 @@
 # 影云CMS 2.0 功能与模块说明
 
-> 适用版本：**v2.0.3** · 最后更新：2026-10-29
+> 适用版本：**v2.0.4** · 最后更新：2026-12-06
 > 后端实现：`backend/src/App.php`、`backend/src/Controllers/`、`backend/src/Support/`
 > 前端实现：`frontend/site/`（内置主题）、`frontend/admin/`（后台）、`frontend/core/`（共享逻辑）
 > 接口细节见 [api.md](api.md)，部署步骤见 [deployment.md](deployment.md)
@@ -23,7 +23,7 @@
 
 **零配置部署的关键设计**：
 
-1. 前台列表页/文章页/独立页面在发布时**预生成真实 HTML 文件**（`public/posts/index.html`、`public/post/<slug>/index.html` 等），Web 服务器直接命中静态文件，不依赖重写规则。
+1. 前台列表页/文章页/独立页面在发布时**预生成真实 HTML 文件**（`public/posts/index.html`、`public/post/<id>/index.html` 等），Web 服务器直接命中静态文件，不依赖重写规则。
 2. 后台使用 **hash 路由**（`/admin/#/posts`），整个目录是纯静态资源。
 3. 媒体文件存放于 `public/storage/`，由 Web 服务器直接托管；PHP 侧另有 `/storage/*` 兜底与安全检查。
 
@@ -55,15 +55,14 @@
 
 | 路径 | 视图组件 | 说明 |
 | --- | --- | --- |
-| `/` | `site/HomeView.vue` | Hero、站点数据、关于卡片、热门/最新文章、友链、友站 |
+| `/` | `site/HomeView.vue` | Hero、站点数据、关于卡片、热门/最新文章、友链（空时隐藏）、友站 |
 | `/posts` | `site/PostListView.vue` | 文章列表：分类筛选、分页、最新/热门排序 |
-| `/posts/:id` | `site/PostDetailView.vue` | 按 ID 打开文章详情 |
-| `/post/:slug` | `site/PostDetailView.vue` | 可读地址，服务端渲染版本同 URL |
+| `/post/:id` | `site/PostDetailView.vue` | 按数字 ID 打开文章详情（服务端渲染版同 URL） |
 | `/archive` | `site/ArchiveView.vue` | 按年份分组的时间轴归档 |
-| `/links` | `site/LinksView.vue` | 友链列表 |
+| `/links` | `site/LinksView.vue` | 友链列表（无启用友链时自动关闭并跳转首页） |
 | `/page/:slug` | `site/PageView.vue` | 独立页面（关于我、留言板等） |
-| `/category/:id` | `site/PostListView.vue` | 分类文章列表 |
-| `/tag/:id` | `site/PostListView.vue` | 标签文章列表 |
+| `/category/:slug` | `site/PostListView.vue` | 分类文章列表 |
+| `/tag/:slug` | `site/PostListView.vue` | 标签文章列表 |
 | 其他 | `site/NotFoundView.vue` | 404 页 |
 | 关站时 | `site/SiteClosedView.vue` | 一键关站后的提示页（后台仍可登录） |
 
@@ -117,7 +116,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `title` | 标题 |
-| `slug` | 别名，用于 `/post/{slug}`；仅字母、数字、中文、`-_`，空则回退 ID 路由 |
+| `slug` | 别名，仅保留供 API 按别名查询；前台文章地址固定为 `/post/{id}/` |
 | `summary` | 摘要，用于列表与 SEO description（超长自动截断 160 字） |
 | `content` | Markdown 正文 |
 | `cover_image` | 封面图路径（媒体库返回值） |
@@ -167,11 +166,11 @@
 
 | 地址 | 返回 | 内容 |
 | --- | --- | --- |
-| `/post/{slug}` | HTML | 复用前端构建模板，注入 title/description/keywords/canonical/OG/TwitterCard、`BlogPosting` + `BreadcrumbList` JSON-LD，正文与相关文章已直出 |
-| `/sitemap.xml` | XML | 首页、列表、归档、友链、全部已发布文章、分类、标签 |
+| `/post/{id}` | HTML | 复用前端构建模板，注入 title/description/keywords/canonical/OG/TwitterCard、`BlogPosting` + `BreadcrumbList` JSON-LD，正文与相关文章已直出 |
+| `/sitemap.xml` | XML | 首页、列表、归档、友链（有启用友链时）、全部已发布文章、分类、标签 |
 | `/robots.txt` | 纯文本 | 允许抓取，禁止 `/admin`、`/api/`、`/storage/`，声明 Sitemap |
 
-文章不存在时返回 404 页面并标记 `noindex, follow`；未设置 `slug` 的文章会 301 跳转到 `/posts/{id}`。
+文章不存在时返回 404 页面并标记 `noindex, follow`；文章地址固定为 `/post/{id}/`，不做别名跳转。
 
 ### 6.2 静态文件产物
 
@@ -180,10 +179,10 @@
 ```
 public/posts/index.html            列表页
 public/archive/index.html          归档页
-public/links/index.html            友链页
-public/category/<id>/index.html    分类页
-public/tag/<id>/index.html         标签页
-public/post/<slug>/index.html      文章页（含 SEO 元信息与内链）
+public/links/index.html            友链页（无启用友链时不生成）
+public/category/<slug>/index.html  分类页
+public/tag/<slug>/index.html       标签页
+public/post/<id>/index.html        文章页（含 SEO 元信息与内链）
 public/page/<slug>/index.html      独立页面
 public/sitemap.xml  public/robots.txt
 ```
@@ -204,7 +203,7 @@ public/sitemap.xml  public/robots.txt
 
 ### 7.1 采集规则
 
-- 前台路由切换上报 `POST /api/track`（文章详情页携带 `post_id`）；`/post/{slug}` 由服务端渲染时直接记录，避免漏计。
+- 前台路由切换上报 `POST /api/track`（文章详情页携带 `post_id`）；`/post/{id}/` 由服务端渲染时直接记录，避免漏计。
 - **去重窗口 30 分钟**：同一 IP 哈希 + 同一路径在窗口内只记一次，降低刷新刷量。
 - **隐私**：访客 IP 仅以 `hash_hmac('sha256', ip, app_key)` 形式入库，不保存明文。
 - 自动识别设备（`desktop` / `mobile` / `tablet` / `bot` / `unknown`）与搜索引擎蜘蛛（`is_bot`）。

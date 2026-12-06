@@ -175,7 +175,7 @@ onMounted(() => load(1))
               <th class="text-right">操作</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody v-stagger>
             <tr
               v-for="item in items"
               :key="item.id"

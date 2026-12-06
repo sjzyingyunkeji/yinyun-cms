@@ -428,3 +428,83 @@
 .chip-active {
   @apply text-white border-star-violet/50 bg-white/[0.06];
 }
+
+/* ---------- 通用动效：滚动淡入淡出 / 列表错峰 / 数字生长 ---------- */
+.motion-fade {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.motion-fade.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@keyframes motionStaggerIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.motion-stagger-item {
+  animation: motionStaggerIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--motion-stagger-delay, 0ms);
+}
+
+.motion-count {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-fade,
+  .motion-fade.is-visible {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .motion-stagger-item {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ---------- 星空模板专属：大卡片边缘流光（鼠标扫过时跟随指针） ---------- */
+.star-glow-card {
+  position: relative;
+  isolation: isolate;
+  --star-glow-warm: rgba(167, 139, 250, 0.95);
+  --star-glow-cool: rgba(103, 232, 249, 0.9);
+  --star-glow-base: rgba(143, 131, 201, 0.18);
+}
+.star-glow-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: radial-gradient(
+    circle at var(--mx, 50%) var(--my, 0%),
+    var(--star-glow-cool) 0%,
+    var(--star-glow-warm) 10%,
+    rgba(143, 131, 201, 0.45) 34%,
+    var(--star-glow-base) 70%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  filter: drop-shadow(0 0 5px rgba(143, 131, 201, 0.3));
+}
+.star-glow-card:hover::after,
+.star-glow-card:focus-within::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .star-glow-card::after {
+    transition: none;
+  }
+}

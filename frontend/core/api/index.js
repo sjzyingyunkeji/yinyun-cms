@@ -85,7 +85,8 @@ export const authApi = {
 
 export const postApi = {
   list: (params) => request.get('/posts', { params }),
-  detail: (id) => request.get(`/posts/${id}`),
+  // 第二个参数用于传 preview=1（后台预览草稿），前台不传
+  detail: (id, params) => request.get(`/posts/${id}`, { params }),
   create: (data) => request.post('/posts', data),
   update: (id, data) => request.put(`/posts/${id}`, data),
   remove: (id) => request.delete(`/posts/${id}`),
@@ -108,8 +109,9 @@ export const tagApi = {
 }
 
 export const pageApi = {
-  list: () => request.get('/pages'),
-  detail: (idOrSlug) => request.get(`/pages/${idOrSlug}`),
+  // list/detail 均支持 { preview: 1 }（后台查看草稿页面），前台不传则只见已发布
+  list: (params) => request.get('/pages', { params }),
+  detail: (idOrSlug, params) => request.get(`/pages/${idOrSlug}`, { params }),
   create: (data) => request.post('/pages', data),
   update: (id, data) => request.put(`/pages/${id}`, data),
   remove: (id) => request.delete(`/pages/${id}`),
@@ -134,6 +136,7 @@ export const commentApi = {
 
 export const linkApi = {
   list: () => request.get('/links'),
+  listAll: () => request.get('/links', { params: { all: 1 } }),
   create: (data) => request.post('/links', data),
   update: (id, data) => request.put(`/links/${id}`, data),
   remove: (id) => request.delete(`/links/${id}`),

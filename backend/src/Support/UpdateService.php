@@ -22,7 +22,7 @@ use ZipArchive;
  *
  * 能力：
  *  - 每日定时检查 GitHub 清单（懒触发，无需配置 cron）
- *  - 多镜像并发/顺序下载 + sha256 校验 + Ed25519 签名校验
+ *  - 多镜像综合调度下载（并发竞速 + 超时/停滞切换 + 节点健康冷却）+ sha256 校验 + Ed25519 签名校验
  *  - 分步执行升级（下载 → 解压 → 备份 → 覆盖 → 迁移 → 收尾），避免请求超时
  *  - 代码备份与回滚、离线包上传
  */
@@ -51,15 +51,59 @@ final class UpdateService
     /** 检查间隔：24 小时 */
     public const CHECK_INTERVAL = 86400;
 
-    /** 内置镜像前缀（空字符串代表官方直连） */
+    /** 综合调度：竞速探测数量 */
+    private const RACE_SIZE = 3;
+
+    /** 综合调度：探测超时（秒） */
+    private const RACE_TIMEOUT = 10;
+
+    /** 综合调度：大文件直连超时（秒） */
+    private const DOWNLOAD_TIMEOUT = 300;
+
+    /** 综合调度：数据停滞判定（秒） */
+    private const STALL_TIMEOUT = 25;
+
+    /** 综合调度：停滞判定最小已收字节数（低于此值不判停滞，启动慢的节点需要预热） */
+    private const STALL_MIN_BYTES = 262144;
+
+    /** 综合调度：节点失败后冷却秒数（冷却期内调度时排到最后） */
+    private const COOLDOWN = 900;
+
+    /** 综合调度：健康记忆文件（backend/storage/） */
+    private const MIRROR_HEALTH_FILE = 'mirror-health.json';
+
+    /** 镜像健康度运行时缓存 */
+    private static ?array $mirrorHealth = null;
+
+    /**
+     * 内置镜像前缀（空字符串代表官方直连）
+     *
+     * 下载时由 planUrls() 按节点健康度综合调度，此顺序仅是默认优先级。
+     * gh-proxy 系列节点来自 gh-proxy.com 官方文档（同一服务的多个下载入口）。
+     */
     public const MIRRORS = [
         '',
+        // GH-Proxy 官方服务节点
+        'https://gh-proxy.org/',
+        'https://cdn.gh-proxy.org/',
+        'https://edgeone.gh-proxy.org/',
+        'https://hk.gh-proxy.org/',
+        'https://v4.gh-proxy.org/',
+        'https://v6.gh-proxy.org/',
+        'https://gh-proxy.com/',
+        'https://cdn.gh-proxy.com/',
+        // 社区镜像
         'https://ghfast.top/',
         'https://ghproxy.net/',
-        'https://gh-proxy.com/',
+        'https://mirror.ghproxy.com/',
     ];
 
-    /** 下载允许的域名白名单 */
+    /**
+     * 下载允许的域名白名单
+     *
+     * 子域名通过后缀匹配自动放行（如 cdn.gh-proxy.com、hk.gh-proxy.org）。
+     * 镜像节点返回的内容仍受 sha256 + Ed25519 签名双重校验，被篡改必然失败。
+     */
     private const ALLOWED_HOSTS = [
         'github.com',
         'objects.githubusercontent.com',
@@ -68,6 +112,8 @@ final class UpdateService
         'ghfast.top',
         'ghproxy.net',
         'gh-proxy.com',
+        'gh-proxy.org',
+        'ghproxy.com',
         'mirror.ghproxy.com',
     ];
 
@@ -83,7 +129,7 @@ final class UpdateService
                 return $v;
             }
         }
-        return '2.0.1';
+        return '2.0.4';
     }
 
     /**
@@ -322,18 +368,20 @@ final class UpdateService
     }
 
     /**
-     * 拉取清单（多镜像尝试）
+     * 拉取清单（按健康度调度多镜像尝试）
      * @return array<string, mixed>|null
      */
     private static function fetchManifest(): ?array
     {
         self::$fetchError = '';
-        $urls = self::mirrorUrls(self::manifestUrl());
-        foreach ($urls as $url) {
+        // planUrls：冷却节点自动排到队尾，健康的官方节点优先
+        foreach (self::planUrls(self::manifestUrl()) as $url) {
             $body = self::httpGet($url, 8);
             if ($body === null) {
+                self::markNodeFail($url, '清单请求失败');
                 continue;
             }
+            self::markNodeOk($url);
             $data = json_decode($body, true);
             if (!is_array($data) || !isset($data['latest'])) {
                 continue;
@@ -372,6 +420,289 @@ final class UpdateService
         return $urls;
     }
 
+    /* ==================== 镜像综合调度 ==================== */
+
+    /**
+     * 读取节点健康记忆
+     *
+     * @return array<string, array{fails:int,last_fail:int,last_error:string,last_ok:int}>
+     */
+    private static function nodeHealth(): array
+    {
+        if (self::$mirrorHealth !== null) {
+            return self::$mirrorHealth;
+        }
+        $file = self::rootDir() . '/backend/storage/' . self::MIRROR_HEALTH_FILE;
+        $raw = is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
+        $health = [];
+        if (is_array($raw)) {
+            foreach ($raw as $host => $stat) {
+                if (is_string($host) && $host !== '' && is_array($stat)) {
+                    $health[$host] = [
+                        'fails' => (int) ($stat['fails'] ?? 0),
+                        'last_fail' => (int) ($stat['last_fail'] ?? 0),
+                        'last_error' => (string) ($stat['last_error'] ?? ''),
+                        'last_ok' => (int) ($stat['last_ok'] ?? 0),
+                    ];
+                }
+            }
+        }
+        return self::$mirrorHealth = $health;
+    }
+
+    /**
+     * 持久化节点健康记忆（写入失败不影响下载主流程）
+     * @param array<string, array<string, mixed>> $health
+     */
+    private static function saveNodeHealth(array $health): void
+    {
+        self::$mirrorHealth = $health;
+        @file_put_contents(
+            self::rootDir() . '/backend/storage/' . self::MIRROR_HEALTH_FILE,
+            json_encode($health, JSON_UNESCAPED_UNICODE)
+        );
+    }
+
+    /**
+     * 节点是否处于冷却期（15 分钟内失败过的节点）
+     */
+    private static function nodeCooling(string $host, int $now): bool
+    {
+        $stat = self::nodeHealth()[$host] ?? null;
+        if ($stat === null) {
+            return false;
+        }
+        return (int) $stat['last_fail'] > 0
+            && ($now - (int) $stat['last_fail']) < self::COOLDOWN
+            && (int) $stat['last_ok'] < (int) $stat['last_fail'];
+    }
+
+    /**
+     * 调度计划：健康节点保持官方优先顺序，冷却中的节点排到队尾兜底
+     *
+     * @return array<int, string>
+     */
+    public static function planUrls(string $url, array $extra = []): array
+    {
+        $all = self::mirrorUrls($url, $extra);
+        $now = time();
+        $healthy = [];
+        $cooling = [];
+        foreach ($all as $candidate) {
+            if (self::nodeCooling(self::nodeHost($candidate), $now)) {
+                $cooling[] = $candidate;
+            } else {
+                $healthy[] = $candidate;
+            }
+        }
+        return array_merge($healthy, $cooling);
+    }
+
+    /**
+     * 记录节点成功（清空失败计数）
+     */
+    private static function markNodeOk(string $url): void
+    {
+        $host = self::nodeHost($url);
+        if ($host === '') {
+            return;
+        }
+        $health = self::nodeHealth();
+        $health[$host] = ['fails' => 0, 'last_fail' => 0, 'last_error' => '', 'last_ok' => time()];
+        self::saveNodeHealth($health);
+    }
+
+    /**
+     * 记录节点失败（累计失败次数 + 原因，进入冷却）
+     */
+    private static function markNodeFail(string $url, string $reason): void
+    {
+        $host = self::nodeHost($url);
+        if ($host === '') {
+            return;
+        }
+        $health = self::nodeHealth();
+        $stat = $health[$host] ?? ['fails' => 0, 'last_fail' => 0, 'last_error' => '', 'last_ok' => 0];
+        $stat['fails'] = ((int) $stat['fails']) + 1;
+        $stat['last_fail'] = time();
+        $stat['last_error'] = mb_substr($reason, 0, 120);
+        $health[$host] = $stat;
+        self::saveNodeHealth($health);
+    }
+
+    /**
+     * 调度摘要（后台「检查更新」时展示各节点健康状态）
+     *
+     * @return array<int, array{host:string, ok:bool, fails:int, cooling:bool, last_error:string}>
+     */
+    public static function mirrorStatus(): array
+    {
+        $now = time();
+        $health = self::nodeHealth();
+        $status = [];
+        foreach (self::MIRRORS as $prefix) {
+            $host = $prefix === '' ? 'github.com（官方直连）' : strtolower((string) parse_url($prefix, PHP_URL_HOST));
+            $stat = $health[$host] ?? null;
+            $status[] = [
+                'host' => $host,
+                'ok' => $stat === null || ((int) $stat['last_ok']) >= ((int) ($stat['last_fail'] ?? 0)),
+                'fails' => (int) ($stat['fails'] ?? 0),
+                'cooling' => self::nodeCooling($host, $now),
+                'last_error' => (string) ($stat['last_error'] ?? ''),
+            ];
+        }
+        return $status;
+    }
+
+    /**
+     * 综合调度下载：竞速探测 + 顺序兜底
+     *
+     * 1) 把候选分成小批（默认 3 个/批）并发探测：谁先返回有效响应谁胜出，
+     *    立即中止同批其余请求，从胜出节点完整下载；
+     * 2) 批内全部超时/失败 → 判死节点进入冷却，自动切换下一批节点；
+     * 3) 下载中途停滞（长时间无数据增长）同样视为失败，换下一批；
+     * 4) 所有批次耗尽后，冷却节点作为最后兜底再试一轮（宽容度：不彻底拉黑）。
+     *
+     * @return array{ok:bool, url:string, message:string} ok=false 时 message 为失败摘要
+     */
+    private static function downloadScheduled(string $url, array $extra, string $target): array
+    {
+        $healthy = [];
+        $cooling = [];
+        foreach (self::planUrls($url, $extra) as $candidate) {
+            if (self::nodeCooling(self::nodeHost($candidate), time())) {
+                $cooling[] = $candidate;
+            } else {
+                $healthy[] = $candidate;
+            }
+        }
+
+        $waves = array_merge(array_chunk($healthy, self::RACE_SIZE), [$cooling]);
+        $summary = [];
+
+        foreach ($waves as $wave) {
+            if ($wave === []) {
+                continue;
+            }
+
+            // 1) 竞速探测：先发小请求，谁响应快谁优先完整下载
+            $probeErrors = [];
+            $probed = self::raceProbe($wave, $probeErrors);
+            foreach ($probeErrors as $err) {
+                $summary[] = $err;
+            }
+
+            // 2) 按探测顺序完整下载；探测失败（curl_multi 不可用等）则退化为顺序直下
+            $ordered = $probed !== [] ? $probed : $wave;
+            foreach ($ordered as $candidate) {
+                $result = self::downloadTo($candidate, $target);
+                if ($result === null) {
+                    $summary[] = self::nodeHost($candidate) . '：下载失败或超时';
+                    self::markNodeFail($candidate, '下载失败或超时');
+                    continue;
+                }
+                self::markNodeOk($candidate);
+                return ['ok' => true, 'url' => $candidate, 'message' => ''];
+            }
+
+            // 3) 完整下载也没有节点可用 → 本批判死，冷却并换下一批
+            foreach ($wave as $candidate) {
+                self::markNodeFail($candidate, '批量调度失败');
+            }
+        }
+
+        return [
+            'ok' => false,
+            'url' => '',
+            'message' => $summary === []
+                ? '所有下载节点均不可用'
+                : '下载节点全部失败：' . implode('；', array_slice(array_unique($summary), 0, 8)),
+        ];
+    }
+
+    /**
+     * 竞速探测：并发向候选节点发起小请求（Range 只取开头），按响应先后排序
+     *
+     * 探测结果代表「网关响应能力」：最先返回有效响应的节点优先完整下载。
+     * curl_multi 不可用或单候选时返回空数组（调用方退化为顺序下载）。
+     *
+     * @param array<int, string> $urls
+     * @param array<int, string> $errors 失败原因（引用传出）
+     * @return array<int, string>
+     */
+    private static function raceProbe(array $urls, array &$errors): array
+    {
+        if (!function_exists('curl_multi_init') || count($urls) < 2) {
+            return [];
+        }
+
+        $mh = curl_multi_init();
+        $handles = [];
+        foreach ($urls as $index => $url) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 3,
+                CURLOPT_CONNECTTIMEOUT => self::RACE_TIMEOUT,
+                CURLOPT_TIMEOUT => self::RACE_TIMEOUT,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_USERAGENT => 'yinyun-updater/' . self::currentVersion(),
+                // 只探一小段，探测成本极低
+                CURLOPT_HTTPHEADER => ['Range: bytes=0-65535'],
+            ]);
+            curl_multi_add_handle($mh, $ch);
+            $handles[$index] = $ch;
+        }
+
+        $finished = [];
+        $deadline = microtime(true) + self::RACE_TIMEOUT + 1;
+        do {
+            curl_multi_exec($mh, $active);
+            while (($info = curl_multi_info_read($mh)) !== false) {
+                $key = array_search($info['handle'], $handles, true);
+                if ($key === false) {
+                    continue;
+                }
+                $finished[$key] = [
+                    'ch' => $info['handle'],
+                    'code' => (int) curl_getinfo($info['handle'], CURLINFO_HTTP_CODE),
+                    'body' => (string) curl_multi_getcontent($info['handle']),
+                    'errno' => (int) $info['result'],
+                ];
+                curl_multi_remove_handle($mh, $info['handle']);
+            }
+            if (count($finished) < count($handles)) {
+                if (curl_multi_select($mh, 0.5) === -1) {
+                    usleep(50000);
+                }
+            }
+        } while (count($finished) < count($handles) && microtime(true) < $deadline);
+
+        foreach ($handles as $ch) {
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+        }
+        curl_multi_close($mh);
+
+        // 响应有效（2xx 且有内容）的节点按完成顺序排前；失败的记录原因
+        $good = [];
+        foreach ($finished as $key => $item) {
+            $url = (string) $urls[$key];
+            $host = self::nodeHost($url);
+            if ($item['errno'] !== 0) {
+                $errors[] = $host . '：' . ($item['errno'] === 28 ? '连接/响应超时' : '传输错误（errno ' . $item['errno'] . '）');
+                continue;
+            }
+            if ($item['code'] >= 200 && $item['code'] < 300 && $item['body'] !== '') {
+                $good[] = $url;
+                continue;
+            }
+            $errors[] = $host . '：HTTP ' . ($item['code'] !== 0 ? $item['code'] : '无响应');
+        }
+        return $good;
+    }
+
     /**
      * HTTP GET
      */
@@ -388,6 +719,7 @@ final class UpdateService
                 CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_MAXREDIRS => 3,
                 CURLOPT_CONNECTTIMEOUT => $timeout,
+                // 总超时跟随：防止响应慢的节点拖死整条链路
                 CURLOPT_TIMEOUT => $timeout * 3,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_USERAGENT => 'yinyun-updater/' . self::currentVersion(),
@@ -401,6 +733,14 @@ final class UpdateService
         $ctx = stream_context_create(['http' => ['timeout' => $timeout, 'follow_location' => 1]]);
         $body = @file_get_contents($url, false, $ctx);
         return $body === false ? null : $body;
+    }
+
+    /**
+     * 从 URL 提取主机名（健康记忆的 key）
+     */
+    private static function nodeHost(string $url): string
+    {
+        return strtolower((string) parse_url($url, PHP_URL_HOST));
     }
 
     /**
@@ -635,39 +975,33 @@ final class UpdateService
         $target = self::tmpDir() . '/package.zip';
         @unlink($target);
 
-        $errors = [];
-        foreach (self::mirrorUrls($url, $extra) as $candidate) {
-            $result = self::downloadTo($candidate, $target);
-            if ($result === null) {
-                $errors[] = '连接失败';
-                continue;
-            }
-
-            $actual = hash_file('sha256', $target);
-            if ($sha !== '' && !hash_equals($sha, (string) $actual)) {
-                $errors[] = '校验不符';
-                @unlink($target);
-                continue;
-            }
-
-            // 签名校验（配置了公钥则强制）
-            if (self::publicKey() !== '') {
-                $sig = (string) ($pkg['signature'] ?? '');
-                if ($sig === '' || !self::verifySignature((string) $sha, $sig)) {
-                    @unlink($target);
-                    return self::fail('升级包签名校验失败，已中止（可能存在篡改）');
-                }
-            }
-
-            return ['ok' => true, 'step' => 'download', 'percent' => 25,
-                'message' => '下载完成，校验通过（' . self::humanSize((int) filesize($target)) . '）'];
+        // 综合调度：竞速探测 + 超时/停滞切换 + 冷却兜底
+        $scheduled = self::downloadScheduled($url, $extra, $target);
+        if (!$scheduled['ok']) {
+            return self::fail((string) $scheduled['message']);
         }
 
-        return self::fail('所有下载源均失败：' . implode('、', array_unique($errors)));
+        $actual = hash_file('sha256', $target);
+        if ($sha !== '' && !hash_equals($sha, (string) $actual)) {
+            return self::fail('下载完成但内容校验不符，已中止（可能被镜像篡改，请重试或改用离线包）');
+        }
+
+        // 签名校验（配置了公钥则强制）
+        if (self::publicKey() !== '') {
+            $sig = (string) ($pkg['signature'] ?? '');
+            if ($sig === '' || !self::verifySignature((string) $sha, $sig)) {
+                @unlink($target);
+                return self::fail('升级包签名校验失败，已中止（可能存在篡改）');
+            }
+        }
+
+        return ['ok' => true, 'step' => 'download', 'percent' => 25,
+            'message' => '下载完成，校验通过（' . self::humanSize((int) filesize($target))
+                . '，来源 ' . self::nodeHost($scheduled['url']) . '）'];
     }
 
     /**
-     * 单源下载
+     * 单源下载（带停滞检测：长时间无数据增长即视为节点无响应）
      */
     private static function downloadTo(string $url, string $target): ?string
     {
@@ -686,7 +1020,10 @@ final class UpdateService
                 CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_MAXREDIRS => 3,
                 CURLOPT_CONNECTTIMEOUT => 8,
-                CURLOPT_TIMEOUT => 180,
+                CURLOPT_TIMEOUT => self::DOWNLOAD_TIMEOUT,
+                // 节点「假活」止损：连接建立后迟迟不出数据/速率过低则主动放弃，交给下一个节点
+                CURLOPT_LOW_SPEED_LIMIT => self::STALL_MIN_BYTES / self::STALL_TIMEOUT,
+                CURLOPT_LOW_SPEED_TIME => self::STALL_TIMEOUT,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_USERAGENT => 'yinyun-updater/' . self::currentVersion(),
             ]);
@@ -702,7 +1039,7 @@ final class UpdateService
             return $target;
         }
 
-        $body = self::httpGet($url, 30);
+        $body = self::httpGet($url, 60);
         if ($body === null) {
             return null;
         }

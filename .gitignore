@@ -25,6 +25,9 @@ backend/.env
 # 发布产物（升级包与私钥请勿入库）
 release/
 
+# 本地打包用的更新日志（内容随每次发布覆盖）
+update-notes.txt
+
 # 内部文档草稿（需要对外发布的文档放 docs/，截图放 docs/screenshots/）
 docs/private/
 docs/*.local.md

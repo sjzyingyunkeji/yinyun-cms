@@ -25,7 +25,8 @@ const deleteTarget = ref(null)
 async function load() {
   loading.value = true
   try {
-    const data = await pageApi.list()
+    // preview=1：后台需要列出草稿页面
+    const data = await pageApi.list({ preview: 1 })
     pages.value = Array.isArray(data) ? data : []
   } finally {
     loading.value = false
@@ -84,7 +85,7 @@ onMounted(load)
                 <th class="text-right">操作</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody v-stagger>
               <tr v-for="p in pages" :key="p.id" class="border-b border-[var(--y-border)] hover:bg-[var(--y-surface-hover)] transition-colors">
                 <td class="text-sm text-[var(--y-text)]">{{ p.title }}</td>
                 <td class="hidden md:table-cell text-xs text-[var(--y-text-muted)] font-mono">/page/{{ p.slug }}</td>

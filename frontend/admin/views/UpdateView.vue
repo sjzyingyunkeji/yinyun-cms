@@ -256,6 +256,7 @@ onMounted(async () => {
             {{ info.last_error }}
           </div>
         </div>
+
       </template>
     </div>
 
@@ -284,16 +285,6 @@ onMounted(async () => {
       <!-- 跨代升级拦截 -->
       <div v-if="info.blocked" class="mb-5 text-xs text-[var(--y-danger)] bg-[var(--y-danger-light)] border border-rose-400/30 rounded-xl px-4 py-3 leading-relaxed">
         {{ info.block_reason }}。请先安装中间版本，再升级到 {{ info.latest }}。
-      </div>
-
-      <!-- 更新日志 -->
-      <div v-if="info.changelog?.length" class="mb-5">
-        <div class="text-[10px] text-[var(--y-text-muted)] tracking-widest mb-2">更新日志</div>
-        <ul class="space-y-1.5 text-sm text-[var(--y-text-secondary)]">
-          <li v-for="(item, i) in info.changelog" :key="i" class="flex gap-2">
-            <span class="text-[var(--y-primary)] mt-0.5">✦</span>{{ item }}
-          </li>
-        </ul>
       </div>
 
       <!-- 进度 -->

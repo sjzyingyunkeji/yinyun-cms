@@ -1,0 +1,1 @@
+function i(n){const a=Number((n==null?void 0:n.id)||0);return a>0?{name:"post-detail",params:{id:a}}:null}function r(n){const a=Number((n==null?void 0:n.id)||0);return a>0?`/post/${a}/`:"/posts"}export{r as a,i as p};

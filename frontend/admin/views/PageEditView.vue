@@ -35,7 +35,8 @@ const form = ref({
 async function load() {
   loading.value = true
   try {
-    const data = await pageApi.detail(route.params.id)
+    // 编辑页可能正在编辑草稿页面，必须显式声明预览态
+    const data = await pageApi.detail(route.params.id, { preview: 1 })
     form.value = {
       title: data.title || '',
       slug: data.slug || '',

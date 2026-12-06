@@ -13,11 +13,13 @@ import ArcoVue from '@arco-design/web-vue'
 import '@arco-design/web-vue/dist/arco.css'
 import App from './App.vue'
 import '../core/utils/brand.js'
+import { motionPlugin } from '../core/utils/motion.js'
 import router from './router.js'
 import '../shared/styles/ui.css'
 
 const app = createApp(App)
 app.use(createPinia())
+app.use(motionPlugin)
 app.use(ArcoVue)
 app.use(router)
 app.mount('#app')

@@ -10,16 +10,23 @@
 
 
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { linkApi } from '../../core/api/index.js'
 import EmptyState from '../../shared/components/EmptyState.vue'
 import LoadingSpinner from '../../shared/components/LoadingSpinner.vue'
 
+const router = useRouter()
 const links = ref([])
 const loading = ref(true)
 
 onMounted(async () => {
   try {
     const data = await linkApi.list()
+    // 友链为空时自动关闭该页，直接访问也回到首页
+    if (Array.isArray(data) && data.length === 0) {
+      router.replace('/')
+      return
+    }
     links.value = Array.isArray(data) ? data : []
   } finally {
     loading.value = false
@@ -36,7 +43,7 @@ onMounted(async () => {
 
     <LoadingSpinner variant="flat" v-if="loading" text="加载中…" />
 
-    <div v-else-if="links.length" class="grid sm:grid-cols-2 gap-3">
+    <div v-else-if="links.length" v-stagger class="grid sm:grid-cols-2 gap-3">
       <a
         v-for="link in links"
         :key="link.id"

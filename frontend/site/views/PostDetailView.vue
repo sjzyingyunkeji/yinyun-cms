@@ -20,7 +20,7 @@ import EmptyState from '../../shared/components/EmptyState.vue'
 import { showToast } from '../../core/utils/toast.js'
 import { trackPage } from '../../core/utils/track.js'
 import { applySeo, applyJsonLd, absoluteUrl } from '../../core/utils/seo.js'
-
+import { postLocation, postPath } from '../../core/utils/postLink.js'
 const route = useRoute()
 const router = useRouter()
 const site = useSiteStore()
@@ -34,8 +34,8 @@ const viewCounted = ref(false)
 const commentForm = ref({ nickname: '', email: '', content: '' })
 const submitting = ref(false)
 
-// 兼容两种详情路由：/posts/:id 与 /post/:slug
-const identifier = computed(() => route.params.id || route.params.slug || '')
+// 文章唯一访问标识就是路由里的 ID
+const postId = computed(() => Number(route.params.id || 0))
 
 const relatedPosts = computed(() => (Array.isArray(post.value?.related_posts) ? post.value.related_posts : []))
 
@@ -49,20 +49,15 @@ function formatDateTime(dateStr) {
   return dateStr.slice(0, 16)
 }
 
-/** 文章规范地址（SEO 唯一地址） */
+/** 文章规范地址（SEO 唯一地址）：/post/{id}/ */
 function canonicalUrl() {
-  const slug = post.value?.slug
-  return slug ? absoluteUrl(`/post/${slug}`) : absoluteUrl(route.path)
+  return absoluteUrl(postPath(post.value || { id: postId.value }))
 }
 
-/** 跳转详情（优先使用可读 slug 地址） */
+/** 跳转详情（统一按 ID，地址永久稳定） */
 function goPost(target) {
-  if (!target) return
-  if (target.slug) {
-    router.push({ name: 'post-detail-slug', params: { slug: target.slug } })
-  } else {
-    router.push({ name: 'post-detail', params: { id: target.id } })
-  }
+  const location = postLocation(target)
+  if (location) router.push(location)
 }
 
 /** 应用 SEO 元信息 */
@@ -111,8 +106,17 @@ function applyPostSeo() {
 
 async function loadPost() {
   loading.value = true
+  viewCounted.value = false
+  if (postId.value <= 0) {
+    loading.value = false
+    router.replace({
+      name: 'not-found',
+      params: { pathMatch: route.path.replace(/^\//, '').split('/') },
+    })
+    return
+  }
   try {
-    post.value = await postApi.detail(identifier.value)
+    post.value = await postApi.detail(postId.value)
     await loadComments()
     if (!viewCounted.value) {
       viewCounted.value = true
@@ -122,15 +126,25 @@ async function loadPost() {
     }
     applyPostSeo()
   } catch {
-    router.push({ name: 'not-found' })
+    // 地址栏保持原样，交给 404 页面渲染（不能用 name 跳转，否则地址会变成 /）
+    router.replace({
+      name: 'not-found',
+      params: { pathMatch: route.path.replace(/^\//, '').split('/') },
+    })
   } finally {
     loading.value = false
   }
 }
 
 async function loadComments() {
+  // 评论接口只认数字 post_id
+  const id = Number(post.value?.id || 0)
+  if (id <= 0) {
+    comments.value = []
+    return
+  }
   try {
-    const data = await commentApi.list({ post_id: identifier.value })
+    const data = await commentApi.list({ post_id: id })
     comments.value = Array.isArray(data) ? data : []
   } catch { /* ignore */ }
 }
@@ -143,7 +157,7 @@ async function submitComment() {
   submitting.value = true
   try {
     await commentApi.create({
-      post_id: Number(post.value?.id || identifier.value),
+      post_id: Number(post.value?.id || 0),
       nickname: commentForm.value.nickname,
       email: commentForm.value.email,
       content: commentForm.value.content,
@@ -159,7 +173,6 @@ onMounted(loadPost)
 
 // 上一篇/下一篇（同页面内切换）时重新加载
 watch(() => route.params.id, loadPost)
-watch(() => route.params.slug, loadPost)
 </script>
 
 <template>
@@ -183,8 +196,8 @@ watch(() => route.params.slug, loadPost)
         </h1>
         <div class="flex flex-wrap items-center gap-3 text-xs">
           <router-link
-            v-if="post.category_id"
-            :to="{ name: 'category-posts', params: { id: post.category_id } }"
+            v-if="post.category_id && post.category_slug"
+            :to="{ name: 'category-posts', params: { slug: post.category_slug } }"
             class="y-tag y-tag-primary"
           >
             {{ post.category_name || '未分类' }}
@@ -193,7 +206,7 @@ watch(() => route.params.slug, loadPost)
           <span class="text-[var(--y-text-muted)]">{{ formatDate(post.published_at || post.created_at) }}</span>
           <span class="text-[var(--y-text-muted)] flex items-center gap-1">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-            {{ post.views }} 次阅读
+            <span v-count-up="post.views">{{ post.views }}</span> 次阅读
           </span>
           <span v-if="post.author_name" class="text-[var(--y-text-muted)]">@{{ post.author_name }}</span>
         </div>
@@ -201,7 +214,7 @@ watch(() => route.params.slug, loadPost)
           <router-link
             v-for="tag in post.tags"
             :key="tag.id"
-            :to="{ name: 'tag-posts', params: { id: tag.id } }"
+            :to="{ name: 'tag-posts', params: { slug: tag.slug } }"
             class="y-tag y-tag-plain hover:text-[var(--y-primary)] transition-colors duration-200"
           >
             #{{ tag.name }}
@@ -243,11 +256,11 @@ watch(() => route.params.slug, loadPost)
       <!-- ============ 相关文章（SEO 内链） ============ -->
       <section v-if="relatedPosts.length" class="mt-12">
         <div class="y-section-title">相关文章</div>
-        <div class="grid sm:grid-cols-2 gap-3">
+        <div v-stagger class="grid sm:grid-cols-2 gap-3">
           <a
             v-for="rp in relatedPosts"
             :key="rp.id"
-            :href="`/post/${rp.slug || rp.id}`"
+            :href="postPath(rp)"
             class="y-card y-card-hover p-4 group block"
             @click.prevent="goPost(rp)"
           >
@@ -255,7 +268,7 @@ watch(() => route.params.slug, loadPost)
               <span class="y-tag y-tag-primary">{{ rp.category_name || '未分类' }}</span>
               <span class="text-[var(--y-text-muted)] flex items-center gap-1">
                 <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-                {{ rp.views }}
+                <span v-count-up="rp.views">{{ rp.views }}</span>
               </span>
             </div>
             <h3 class="font-semibold text-[var(--y-text)] group-hover:text-[var(--y-primary)] transition-colors duration-200 text-sm leading-snug">
@@ -273,7 +286,7 @@ watch(() => route.params.slug, loadPost)
         <div class="y-section-title">评论 · {{ comments.length }}</div>
 
         <!-- 评论列表 -->
-        <div v-if="comments.length" class="space-y-3 mb-8">
+        <div v-if="comments.length" v-stagger class="space-y-3 mb-8">
           <div v-for="c in comments" :key="c.id" class="y-card p-4 flex gap-3">
             <div class="w-9 h-9 rounded-full bg-[var(--y-primary-light)] text-[var(--y-primary-active)] flex items-center justify-center flex-shrink-0 text-sm font-semibold">
               {{ (c.nickname || '匿').charAt(0) }}

@@ -113,7 +113,7 @@ onMounted(load)
                 <th class="text-right">操作</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody v-stagger>
               <tr v-for="cat in categories" :key="cat.id" class="border-b border-[var(--y-border)] hover:bg-[var(--y-surface-hover)] transition-colors">
                 <td class="text-sm text-[var(--y-text)]">{{ cat.name }}</td>
                 <td class="hidden md:table-cell text-xs text-[var(--y-text-muted)] font-mono">{{ cat.slug }}</td>

@@ -10,23 +10,18 @@
 
 
 import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useSiteStore } from '../core/stores/site.js'
 import { useAuthStore } from '../core/stores/auth.js'
 import ToastHost from '../shared/components/ToastHost.vue'
 
 const site = useSiteStore()
 const auth = useAuthStore()
-const router = useRouter()
 
 onMounted(async () => {
+  // 站点设置加载完成后由 core/utils/pageTitle.js 统一重组标题
   await site.fetchSettings()
   // Cookie 会话：静默检查登录态（24 小时内无需重新登录）
   await auth.checkSession()
-  // 前台默认标题
-  if (!router.currentRoute.value.meta.title) {
-    document.title = site.settings.site_title || '影云CMS'
-  }
 })
 </script>
 

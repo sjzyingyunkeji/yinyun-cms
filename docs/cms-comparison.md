@@ -35,7 +35,7 @@
 | 部署依赖 | PHP 即可，**无需伪静态/URL 重写** | PHP + MySQL + 重写规则 | PHP + MySQL + 重写规则 | PHP + MySQL/自身 | JRE + 数据库 | Node + 数据库 + 前端 | 任意静态托管 |
 | 在线更新/回滚 | ✅ 内置（签名校验、备份回滚、迁移） | ✅ 内置（插件式更新） | ⚠️ 部分/手动 | ⚠️ 手动覆盖 | ✅ 内置 | ⚠️ 手动 | ❌ 不适用 |
 
-**关键差异**：影云CMS 的「发布即生成真实 HTML 文件」设计（`public/post/<slug>/index.html` 等）让 Web 服务器直接命中静态文件，这在主流 PHP CMS 中只有 PbootCMS 的静态生成近似实现，WordPress 需借助缓存插件（WP Super Cache / FastCache）才能达到类似效果，且都依赖伪静态规则；影云CMS 的 API 走真实文件 `/api.php/...` 路径，**零重写配置**是部署层面最实在的差异化。
+**关键差异**：影云CMS 的「发布即生成真实 HTML 文件」设计（`public/post/<id>/index.html` 等）让 Web 服务器直接命中静态文件，这在主流 PHP CMS 中只有 PbootCMS 的静态生成近似实现，WordPress 需借助缓存插件（WP Super Cache / FastCache）才能达到类似效果，且都依赖伪静态规则；影云CMS 的 API 走真实文件 `/api.php/...` 路径，**零重写配置**是部署层面最实在的差异化。
 
 ---
 

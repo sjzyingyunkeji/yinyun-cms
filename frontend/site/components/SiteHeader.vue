@@ -24,12 +24,14 @@ const mobileOpen = ref(false)
 const linksOpen = ref(false)
 const scrolled = ref(false)
 
-const navItems = [
+// 友链为空时自动隐藏入口（设置加载完成后才显示，避免闪烁）
+const linksEnabled = computed(() => site.loaded && String(site.settings.links_enabled) === '1')
+const navItems = computed(() => [
   { name: 'home', label: '首页' },
   { name: 'posts', label: '文章' },
   { name: 'archive', label: '归档' },
-  { name: 'links', label: '友链' },
-]
+  ...(linksEnabled.value ? [{ name: 'links', label: '友链' }] : []),
+])
 
 // 导航栏友站链接（后台「站点设置」中配置，新标签页打开）
 const navLinks = computed(() => (Array.isArray(site.settings.nav_links) ? site.settings.nav_links : []))
@@ -37,7 +39,7 @@ const navLinks = computed(() => (Array.isArray(site.settings.nav_links) ? site.s
 // 导航项是否高亮（含分类/标签/页面路由的归属判断）
 function isActive(name) {
   if (name === 'posts') {
-    return ['posts', 'post-detail', 'post-detail-slug', 'category-posts', 'tag-posts'].includes(route.name)
+    return ['posts', 'post-detail', 'category-posts', 'tag-posts'].includes(route.name)
   }
   if (name === 'home') {
     return route.name === 'home'

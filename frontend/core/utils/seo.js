@@ -11,6 +11,8 @@
  * SEO 元信息管理：title / description / keywords / canonical / Open Graph
  */
 
+import { markCustomTitle } from './pageTitle.js'
+
 function upsertMeta(attr, key, content) {
   if (!content) return
   let el = document.head.querySelector(`meta[${attr}="${key}"]`)
@@ -49,7 +51,12 @@ export function applySeo(options = {}) {
     author = '',
   } = options
 
-  if (title) document.title = title
+  if (title) {
+    // 与路由层设置的标题不同，说明是页面级自定义标题（如文章详情），
+    // 告知 pageTitle 模块：站点名更新时不要覆盖它
+    if (document.title !== title) markCustomTitle()
+    document.title = title
+  }
 
   upsertMeta('name', 'description', description)
   upsertMeta('name', 'keywords', keywords)

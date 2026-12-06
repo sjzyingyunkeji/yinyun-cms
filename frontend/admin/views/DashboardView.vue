@@ -76,7 +76,7 @@ onMounted(async () => {
       </div>
 
       <!-- 统计卡片（极简：hover 才浮现微光） -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div v-stagger class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div v-for="card in stats.cards" :key="card.label" class="y-stat p-5 group">
           <div class="flex items-center justify-between mb-3">
             <div class="w-10 h-10 rounded-xl bg-[var(--y-primary-light)] border border-[var(--y-border)] flex items-center justify-center">
@@ -86,7 +86,7 @@ onMounted(async () => {
             </div>
             <span class="text-[10px] text-[var(--y-text-muted)] group-hover:text-[var(--y-primary)]/70 transition-colors duration-300 tracking-widest">{{ card.label }}</span>
           </div>
-          <div class="text-3xl font-bold text-[var(--y-text)] mb-1">{{ card.value }}</div>
+          <div class="text-3xl font-bold text-[var(--y-text)] mb-1"><span v-count-up="card.value">{{ card.value }}</span></div>
           <div class="text-xs text-[var(--y-text-muted)]">{{ card.hint }}</div>
         </div>
       </div>
@@ -96,7 +96,7 @@ onMounted(async () => {
         <div class="y-card p-6 lg:col-span-2">
           <div class="flex items-center justify-between mb-5">
             <h4 class="text-base text-[var(--y-text)]">近 30 天发布趋势</h4>
-            <span class="text-xs text-[var(--y-text-muted)]">共 {{ stats.publish_trend?.length || 0 }} 天有更新</span>
+            <span class="text-xs text-[var(--y-text-muted)]">共 <span v-count-up="stats.publish_trend?.length || 0">{{ stats.publish_trend?.length || 0 }}</span> 天有更新</span>
           </div>
           <div v-if="stats.publish_trend?.length" class="relative h-36">
             <svg viewBox="0 0 100 28" preserveAspectRatio="none" class="w-full h-full">
@@ -123,7 +123,7 @@ onMounted(async () => {
           <div class="space-y-4">
             <div v-for="item in stats.extras" :key="item.label" class="flex items-center justify-between">
               <span class="text-sm text-[var(--y-text-secondary)]">{{ item.label }}</span>
-              <span class="text-xl font-bold text-[var(--y-text)]">{{ item.value }}</span>
+              <span class="text-xl font-bold text-[var(--y-text)]"><span v-count-up="item.value">{{ item.value }}</span></span>
             </div>
           </div>
         </div>
@@ -136,7 +136,7 @@ onMounted(async () => {
             <h4 class="text-base text-[var(--y-text)]">最近文章</h4>
             <button class="text-xs text-[var(--y-primary)] hover:text-[var(--y-text)] transition-colors" @click="router.push({ name: 'admin-posts' })">查看全部 →</button>
           </div>
-          <div class="space-y-3">
+          <div v-stagger class="space-y-3">
             <div v-for="post in stats.recent_posts" :key="post.id" class="flex items-center justify-between gap-3 py-2 border-b border-[var(--y-border)] last:border-0">
               <span class="text-sm text-[var(--y-text-secondary)] truncate flex-1">{{ post.title }}</span>
               <span class="text-xs px-2 py-0.5 rounded-full border" :class="(statusLabels[post.status] || statusLabels.draft)[1]">

@@ -1,6 +1,6 @@
 # 影云CMS 2.0 API 文档
 
-> 适用版本：**v2.0.3** · 最后更新：2026-10-29
+> 适用版本：**v2.0.4** · 最后更新：2026-12-06
 > 后端实现：`backend/src/App.php`（路由）+ `backend/src/Controllers/`（控制器）
 > 前端封装：`frontend/src/api/index.js`
 
@@ -463,7 +463,7 @@ CORS_ALLOWED_ORIGINS=https://front.example.com,https://admin.example.com
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/links` | 公开 | 列表；未登录只返回 `active` |
+| GET | `/api/links` | 公开 | 列表，始终只返回 `active`；后台管理用 `?all=1` 取全量 |
 | POST | `/api/links` | 管理员 | 新建 |
 | PUT | `/api/links/{id}` | 管理员 | 更新 |
 | DELETE | `/api/links/{id}` | 管理员 | 删除 |
@@ -504,9 +504,12 @@ CORS_ALLOWED_ORIGINS=https://front.example.com,https://admin.example.com
   "comment_audit": "1",
   "posts_per_page": "10",
   "home_post_sort": "hot",
-  "track_enabled": "1"
+  "track_enabled": "1",
+  "links_enabled": "1"
 }
 ```
+
+`links_enabled` 由「是否存在启用中的友链」自动计算，不可写；为 `0` 时前台隐藏友链入口、直达 `/links` 跳转首页，且不生成友链静态页、sitemap 不含 `/links`。
 
 **PUT /api/settings**
 
@@ -616,11 +619,11 @@ antibot_enabled antibot_limit antibot_ban_minutes
 
 | 方法 | 路径 | 权限 | 返回 |
 | --- | --- | --- | --- |
-| GET | `/post/{slug}` | 公开 | 完整 HTML 文章页（meta/OG/canonical/JSON-LD） |
+| GET | `/post/{id}` | 公开 | 完整 HTML 文章页（meta/OG/canonical/JSON-LD） |
 | GET | `/sitemap.xml` | 公开 | XML 站点地图 |
 | GET | `/robots.txt` | 公开 | 纯文本 |
 
-这三个路由输出 HTML/XML/纯文本，不是 JSON。站点已安装时，`/post/{slug}` 通常由发布时生成的静态文件直接命中，PHP 路由仅作兜底。
+这三个路由输出 HTML/XML/纯文本，不是 JSON。站点已安装时，`/post/{id}/` 通常由发布时生成的静态文件 `public/post/{id}/index.html` 直接命中，PHP 路由仅作兜底。
 
 ---
 

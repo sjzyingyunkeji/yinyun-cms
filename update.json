@@ -1,31 +1,34 @@
 {
-    "latest": "2.0.3",
+    "latest": "2.0.4",
     "flavor": "default",
     "channel": "stable",
     "min_version": "2.0.0",
     "min_php": "8.2",
-    "published_at": "2026-11-03T21:57:35+08:00",
+    "published_at": "2026-12-06T19:20:59+08:00",
     "changelog": [
-        "新增自定义页脚功能，支持 HTML 内容",
-        "修复了已知问题"
+        "链接形态改版：文章 /post/{id}/、分类 /category/{slug}/、标签 /tag/{slug}/、页面 /page/{slug}/，旧链接直接返回 404",
+        "友链模块支持一键开关：停用后前台隐藏、/links 跳回首页、静态页与 sitemap 同步移除",
+        "后台在线更新页精简：移除下载节点与更新日志列表，新增 v4 / v6 两个镜像节点",
+        "新增全站通用动效：数字生长、列表错峰入场、滚动淡入，并尊重系统减少动效偏好",
+        "版本号统一为 2.0.4"
     ],
     "breaking": false,
     "changelog_url": "",
     "package": {
-        "url": "https://github.com/sjzyingyunkeji/yinyun-cms/releases/download/v2.0.3/yinyun-cms-2.0.3.zip",
+        "url": "https://github.com/sjzyingyunkeji/yinyun-cms/releases/download/v2.0.4/yinyun-cms-2.0.4.zip",
         "mirrors": [],
-        "size": 721684,
-        "sha256": "f689ce2116c71eed7c7d09c3f52d600f46f4c0807f8c58786dbeb6d1c72676fe",
-        "signature": "XHdPDivY1AfoHBRYXRGGHKdwR4keDLnxUT2HV05a9xe41ILOBXGzI5oKvPp2XPoQunSL2rzLn3x7J8PqsVyeAA=="
+        "size": 733677,
+        "sha256": "b66881f963c73f1ddf9ec0706c7226102af620a97887584cd908f84c36e24a02",
+        "signature": "PD1ZbhcjM4n0hF7P4vKxWOyfo2Xjb0LFBFIpsNbWI5SXO4OIVIZM3TWOsa3DAsdwTSEny/YLXTweqFVxmpGGBw=="
     },
     "themes": {
         "default": {
-            "latest": "2.0.3",
-            "package": "yinyun-cms-theme-default-2.0.3.zip",
-            "size": 440909,
-            "sha256": "f414e3544c405e4444bba749db85d3f7b90a1c455db8c3b1f3a0d3b812456d03",
+            "latest": "2.0.4",
+            "package": "yinyun-cms-theme-default-2.0.4.zip",
+            "size": 443849,
+            "sha256": "c9e18548527bca97a9be54f71b05678916eb3b495359249bb5c0d42e24811497",
             "requires": {
-                "core": ">=2.0.3"
+                "core": ">=2.0.4"
             }
         }
     }

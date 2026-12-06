@@ -38,6 +38,13 @@ if ($uri === '/api' || str_starts_with($uri, '/api/')) {
     return;
 }
 
+// 文章详情：没有命中静态页（草稿 / 不存在 / 服务器未开目录索引）时，
+// 交给后端按 ID 渲染，这样 SEO 页与 404 状态码都正确，而不是一律返回 200 的 SPA 外壳
+if (preg_match('#^/post/\d+/?$#', $uri) === 1) {
+    require $root . '/backend/public/index.php';
+    return;
+}
+
 // 前台 SPA 外壳
 $shell = __DIR__ . '/index.html';
 if (!is_file($shell)) {

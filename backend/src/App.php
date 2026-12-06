@@ -361,7 +361,8 @@ final class App
         $router->delete('/api/settings/antibot', [\App\Controllers\SettingController::class, 'clearAntibot']);
 
         // ============ SEO（服务端渲染，供搜索引擎抓取） ============
-        $router->get('/post/{slug}', [\App\Controllers\SeoController::class, 'post']);
+        // 文章一律按 ID 访问：纯 ASCII 数字，不存在中文编码/二次编码问题
+        $router->get('/post/{id}', [\App\Controllers\SeoController::class, 'post']);
         $router->get('/sitemap.xml', [\App\Controllers\SeoController::class, 'sitemap']);
         $router->get('/robots.txt', [\App\Controllers\SeoController::class, 'robots']);
 

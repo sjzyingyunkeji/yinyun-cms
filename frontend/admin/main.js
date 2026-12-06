@@ -16,11 +16,13 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import AdminApp from './App.vue'
 import '../core/utils/brand.js'
+import { motionPlugin } from '../core/utils/motion.js'
 import router from './router.js'
 // 通用后台：固定使用扁平商务皮肤，与星空版（../admin-star）互相独立
 import '../shared/styles/ui.css'
 
 const app = createApp(AdminApp)
 app.use(createPinia())
+app.use(motionPlugin)
 app.use(router)
 app.mount('#app')

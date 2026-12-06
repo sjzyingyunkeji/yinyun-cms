@@ -29,8 +29,9 @@ final class PostController
      */
     public function index(Request $request): void
     {
-        $user = Auth::user($request);
-        $isAdmin = $user !== null;
+        // 只有「已登录 + 显式 preview=1」才允许看到非公开内容。
+        // 前台即使带着后台登录 Cookie，也只会拿到已发布文章。
+        $canPreview = $this->canPreview($request);
 
         $page = max(1, (int) ($request->query['page'] ?? 1));
         $size = min(50, max(1, (int) ($request->query['size'] ?? 10)));
@@ -46,7 +47,7 @@ final class PostController
         $where = ['1 = 1'];
         $params = [];
 
-        if (!$isAdmin) {
+        if (!$canPreview) {
             $where[] = "p.status = 'published'";
         } elseif ($status !== '') {
             $where[] = 'p.status = :status';
@@ -78,10 +79,11 @@ final class PostController
         };
 
         // 列表接口只返回摘要字段，正文由详情接口 /api/posts/{id} 提供
+        // category_slug 供前台生成 /category/{slug}/ 链接，无需再按 id 反查
         $items = Database::select(
             "SELECT p.id, p.title, p.slug, p.summary, p.cover_image, p.category_id, p.author_id,
                     p.status, p.is_top, p.allow_comment, p.views, p.published_at, p.created_at, p.updated_at,
-                    c.name AS category_name, u.nickname AS author_name
+                    c.name AS category_name, c.slug AS category_slug, u.nickname AS author_name
              FROM posts p
              LEFT JOIN categories c ON c.id = p.category_id
              LEFT JOIN users u ON u.id = p.author_id
@@ -122,7 +124,7 @@ final class PostController
         if ($post === null) {
             Response::error('文章不存在', 404);
         }
-        if ($post['status'] !== 'published' && Auth::user($request) === null) {
+        if ($post['status'] !== 'published' && !$this->canPreview($request)) {
             Response::error('文章不存在或未发布', 404);
         }
 
@@ -224,7 +226,8 @@ final class PostController
     private function relatedPosts(int $postId, mixed $categoryId, int $limit = 6): array
     {
         $rows = Database::select(
-            "SELECT p.id, p.title, p.slug, p.summary, p.cover_image, p.views, c.name AS category_name,
+            "SELECT p.id, p.title, p.slug, p.summary, p.cover_image, p.views,
+                    c.name AS category_name, c.slug AS category_slug,
                     (SELECT COUNT(*) FROM post_tags pt2
                      WHERE pt2.post_id = p.id
                        AND pt2.tag_id IN (SELECT tag_id FROM post_tags WHERE post_id = :pid)
@@ -342,6 +345,19 @@ final class PostController
         $this->rebuildStatic();
 
         Response::success(['id' => (int) $id, 'is_top' => $isTop], $isTop === 1 ? '已置顶' : '已取消置顶');
+    }
+
+    /**
+     * 是否允许查看未发布内容（草稿）
+     *
+     * 必须先登录，且请求里显式带 preview=1。仅靠登录态不够：
+     * 后台 Cookie 是整站共享的，站长在前台浏览时也会被带上，
+     * 若只用「已登录」判断，草稿就会从公开接口漏出去。
+     */
+    private function canPreview(Request $request): bool
+    {
+        return Auth::user($request) !== null
+            && (string) ($request->query['preview'] ?? '') === '1';
     }
 
     /**

@@ -820,3 +820,42 @@
 .page-enter {
   animation: pageIn 0.3s var(--y-ease) both;
 }
+
+/* ---------- 通用动效：滚动淡入淡出 / 列表错峰 / 数字生长 ---------- */
+.motion-fade {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.motion-fade.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@keyframes motionStaggerIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.motion-stagger-item {
+  animation: motionStaggerIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--motion-stagger-delay, 0ms);
+}
+
+.motion-count {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-fade,
+  .motion-fade.is-visible {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .motion-stagger-item {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

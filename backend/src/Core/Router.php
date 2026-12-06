@@ -109,7 +109,13 @@ final class Router
                     continue;
                 }
                 array_shift($matches);
-                $request->setRouteParams(array_combine($route['params'], $matches) ?: []);
+                // 路径参数来自 REQUEST_URI，仍带百分号编码（中文 slug 一定是 %E4%B8%80…），
+                // 这里统一解码，控制器拿到的就是真实值，避免按 slug 查库永远查不到
+                $decoded = array_map(
+                    static fn (string $value): string => rawurldecode($value),
+                    $matches
+                );
+                $request->setRouteParams(array_combine($route['params'], $decoded) ?: []);
 
                 foreach ($this->globalMiddleware as $middleware) {
                     $middleware($request);
